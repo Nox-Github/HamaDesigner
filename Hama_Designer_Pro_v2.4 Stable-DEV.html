@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8"><!-- svenska Å Ä Ö -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hama Designer Pro v2.4 Stable</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+body{margin:0;font-family:Arial,sans-serif;display:flex;height:100vh}
+.side{width:280px;background:#f4f4f4;padding:15px;overflow:auto}
+.main{flex:1;overflow:auto;padding:15px}
+.palette{display:flex;flex-wrap:wrap;gap:6px}
+.c{width:40px;height:40px;border:3px solid transparent;cursor:pointer}
+.sel{border-color:#000}
+.grid{display:grid;gap:1px;background:#999;width:max-content}
+.cell,
+.hdr{width:24px;height:24px;background:#e8e8e8;display:flex;align-items:center;justify-content:center;font-size:11px}
+.hdr{background:#ddd;font-weight:bold}
+button{margin-top:6px;display:block;min-height:40px;}
+@media (max-width: 900px){
+  body{
+    flex-direction:column;
+  }
+  .side{
+    width:auto;
+  }
+  .main{
+    width:100%;
+    overflow:auto;
+  }
+  .side button{
+    display:inline-block;
+    width:48%;
+  }
+}
+#imagePreview img{
+  max-width:250px;
+  max-height:250px;
+  border:1px solid #999;
+  margin-top:10px;
+}
+#selectedColor{
+    margin-bottom:10px;
+    font-weight:bold;
+}
+#selectedSwatch{
+    display:inline-block;
+    width:16px;
+    height:16px;
+    border:1px solid #000;
+    margin-right:5px;
+    vertical-align:middle;
+    background:#e8e8e8;
+}
+.paletteScroll{
+
+    max-height:180px;
+
+    overflow-y:auto;
+
+    border:1px solid #ccc;
+
+    padding:5px;
+
+    margin-top:5px;
+
+    background:#fff;
+
+}
+</style>
+</head><body>
+<div class="side">
+<h2>Hama Designer Pro - v2.4 Stable</h2>
+<div id="selectedColor">
+    <span id="selectedSwatch"></span>
+    <span id="selectedText">Vald färg: Tom</span>
+</div>
+<div id="palette" class="palette"></div>
+<details>
+
+    <summary>🎨 HAMA PRO-färger</summary>
+
+    <div id="proPalette"
+         class="palette paletteScroll">
+    </div>
+
+</details>
+<p>Storlek <input id="size" type="number" value="29"></p>
+<button onclick="togglePalette()">HAMA PRO</button>
+<button onclick="createGrid()">Skapa rutnät</button>
+<button onclick="exportPDF()">Exportera PDF</button>
+<button onclick="clearGrid()">Rensa rutnät</button>
+<button onclick="saveProject()">Spara projekt</button>
+<button onclick="document.getElementById('loadFile').click()">Ladda projekt</button>
+<input
+ id="loadFile"
+ type="file"
+ accept=".json,.hama"
+ style="display:none"
+ onchange="loadProject(event)">
+<button onclick="undo()">Ångra inmatning</button>
+<button onclick="redo()">Gör om</button>
+<button onclick="imageFile.click()">Importera bild</button>
+<input
+ id="imageFile"
+ type="file"
+ accept="image/*"
+ style="display:none"
+ onchange="loadImage(event)">
+<div id="info"></div>
+<div id="stats"></div>
+<div id="imagePreview"></div>
+<canvas
+ id="imgCanvas"
+ style="display:none">
+</canvas>
+</div>
+<div class="main"><div id="grid" class="grid"></div></div>
+<script>
+const COLORS=[['Tom',''],['Vit','#ffffff'],['Röd','#ff0000'],['Gul','#ffff00'],['Blå','#0000ff'],['Grön','#00ff00'],['Svart','#000000'],['Orange','#ff8800'],['Lila','#8000ff']];
+let current=''; let mouse=false; let history=[]; let redoHistory=[];
+const HAMA_COLORS=[
+ {rgb:[255,255,255], css:'#ffffff'},
+ {rgb:[255,0,0], css:'#ff0000'},
+ {rgb:[255,255,0], css:'#ffff00'},
+ {rgb:[0,0,255], css:'#0000ff'},
+ {rgb:[0,255,0], css:'#00ff00'},
+ {rgb:[0,0,0], css:'#000000'},
+ {rgb:[255,136,0], css:'#ff8800'},
+ {rgb:[128,0,255], css:'#8000ff'}
+];
+const HAMA_PRO_COLORS=[
+// Neutrala
+{code:'01',name:'White',rgb:[255,255,255],css:'#ffffff'},
+{code:'43',name:'Cloudy white',rgb:[248,248,240],css:'#f8f8f0'},
+{code:'02',name:'Cream',rgb:[243,229,171],css:'#f3e5ab'},
+{code:'44',name:'Light blush',rgb:[255,209,193],css:'#ffd1c1'},
+{code:'18',name:'Blush',rgb:[242,198,194],css:'#f2c6c2'},
+{code:'45',name:'Apricot',rgb:[255,176,116],css:'#ffb074'},
+{code:'19',name:'Beige',rgb:[210,180,140],css:'#d2b48c'},
+
+// Gråskala
+{code:'14',name:'Black',rgb:[0,0,0],css:'#000000'},
+{code:'39',name:'Light grey',rgb:[189,189,189],css:'#bdbdbd'},
+{code:'13',name:'Grey',rgb:[128,128,128],css:'#808080'},
+{code:'40',name:'Dark grey',rgb:[97,97,97],css:'#616161'},
+
+// Lila
+{code:'33',name:'Pastel purple',rgb:[216,180,248],css:'#d8b4f8'},
+{code:'07',name:'Purple',rgb:[128,0,255],css:'#8000ff'},
+{code:'46',name:'Plum',rgb:[142,36,95],css:'#8e245f'},
+
+// Gula & orange
+{code:'31',name:'Pastel yellow',rgb:[255,245,157],css:'#fff59d'},
+{code:'26',name:'Neon yellow',rgb:[255,255,102],css:'#ffff66'},
+{code:'03',name:'Yellow',rgb:[255,255,0],css:'#ffff00'},
+{code:'30',name:'Neon orange',rgb:[255,153,0],css:'#ff9900'},
+{code:'04',name:'Orange',rgb:[255,136,0],css:'#ff8800'},
+
+// Röda & rosa
+{code:'32',name:'Pastel red',rgb:[255,179,179],css:'#ffb3b3'},
+{code:'36',name:'Pastel pink',rgb:[248,187,208],css:'#f8bbd0'},
+{code:'06',name:'Pink',rgb:[255,122,168],css:'#ff7aa8'},
+{code:'24',name:'Neon pink',rgb:[255,20,147],css:'#ff1493'},
+{code:'25',name:'Cerise',rgb:[255,0,64],css:'#ff0040'},
+{code:'05',name:'Red',rgb:[255,0,0],css:'#ff0000'},
+{code:'27',name:'Neon red',rgb:[255,51,51],css:'#ff3333'},
+{code:'17',name:'Dark red',rgb:[139,0,0],css:'#8b0000'},
+{code:'22',name:'Burgundy',rgb:[90,26,26],css:'#5a1a1a'},
+{code:'21',name:'Claret',rgb:[139,0,75],css:'#8b004b'},
+
+// Blå
+{code:'34',name:'Pastel blue',rgb:[179,229,252],css:'#b3e5fc'},
+{code:'28',name:'Neon blue',rgb:[51,204,255],css:'#33ccff'},
+{code:'23',name:'Turquoise',rgb:[64,224,208],css:'#40e0d0'},
+{code:'37',name:'Azure',rgb:[0,188,212],css:'#00bcd4'},
+{code:'09',name:'Light blue',rgb:[102,170,255],css:'#66aaff'},
+{code:'08',name:'Blue',rgb:[0,0,255],css:'#0000ff'},
+{code:'47',name:'Petrol blue',rgb:[0,95,143],css:'#005f8f'},
+
+// Bruna
+{code:'19',name:'Beige',rgb:[210,180,140],css:'#d2b48c'},
+{code:'41',name:'Tan',rgb:[161,136,127],css:'#a1887f'},
+{code:'38',name:'Teddybear brown',rgb:[141,110,99],css:'#8d6e63'},
+{code:'42',name:'Nougat',rgb:[188,143,111],css:'#bc8f6f'},
+{code:'16',name:'Light brown',rgb:[181,101,29],css:'#b5651d'},
+{code:'15',name:'Reddish brown',rgb:[139,69,19],css:'#8b4513'},
+{code:'12',name:'Brown',rgb:[102,51,0],css:'#663300'},
+
+// Gröna
+{code:'35',name:'Pastel green',rgb:[200,247,197],css:'#c8f7c5'},
+{code:'11',name:'Light green',rgb:[85,255,85],css:'#55ff55'},
+{code:'29',name:'Neon green',rgb:[51,255,51],css:'#33ff33'},
+{code:'10',name:'Green',rgb:[0,170,68],css:'#00aa44'},
+{code:'20',name:'Dark green',rgb:[0,100,0],css:'#006400'},
+{code:'48',name:'Olive green',rgb:[85,107,47],css:'#556b2f'},
+];
+const colorNames={};
+HAMA_PRO_COLORS.forEach(color=>{
+    colorNames[
+        `rgb(${color.rgb[0]}, ${color.rgb[1]}, ${color.rgb[2]})`
+    ]=
+    `${color.code} - ${color.name}`;
+});
+document.body.onmousedown=()=>mouse=true; document.body.onmouseup=()=>mouse=false;
+COLORS.forEach((x,i)=>{let d=document.createElement('div');d.className='c'+(i==0?' sel':'');d.style.background=x[1] || '#e8e8e8';d.title = x[0];d.onclick=()=>{document.querySelectorAll('.c').forEach(a=>a.classList.remove('sel'));d.classList.add('sel');current=x[1];document.getElementById('selectedText').textContent='Vald färg: '+x[0];document.getElementById('selectedSwatch').style.background = x[1] || '#e8e8e8'};palette.appendChild(d)});
+function buildProPalette(){
+    const container =
+        document.getElementById('proPalette');
+    container.innerHTML='';
+    HAMA_PRO_COLORS.forEach(color=>{
+        let d =
+            document.createElement('div');
+        d.className='c';
+        d.style.background =
+            color.css;
+        d.title =
+            `${color.code} - ${color.name}`;
+        d.onclick=()=>{
+            document
+            .querySelectorAll('.c')
+            .forEach(a=>
+                a.classList.remove('sel')
+            );
+            d.classList.add('sel');
+            current=color.css;
+
+            document.getElementById('selectedText')
+                .textContent=
+                'Vald färg: ' +
+                color.code +
+                ' - ' +
+                color.name;
+            document.getElementById('selectedSwatch').style.background = color.css;
+        };
+        container.appendChild(d);
+    });
+}
+let ACTIVE_COLORS=[];ACTIVE_COLORS = HAMA_PRO_COLORS;
+function nearestColor(r,g,b){
+
+ let best=null;
+ let bestDistance=Infinity;
+
+ ACTIVE_COLORS.forEach(color=>{
+
+   const dr=r-color.rgb[0];
+   const dg=g-color.rgb[1];
+   const db=b-color.rgb[2];
+
+   const distance=
+      dr*dr+
+      dg*dg+
+      db*db;
+
+   if(distance<bestDistance){
+
+      bestDistance=distance;
+      best=color.css;
+
+   }
+
+ });
+
+ return best;
+}
+function rowName(num){
+
+    let result='';
+
+    while(num > 0){
+
+        num--;
+
+        result =
+            String.fromCharCode(65 + (num % 26))
+            + result;
+
+        num =
+            Math.floor(num / 26);
+    }
+
+    return result;
+}
+function createGrid(){let s=+size.value;grid.innerHTML='';grid.style.gridTemplateColumns=`repeat(${s+1},24px)`;for(let r=0;r<=s;r++){for(let c=0;c<=s;c++){let d=document.createElement('div');if(r==0&&c==0)d.className='hdr';else if(r==0){d.className='hdr';d.textContent=c}else if(c==0){d.className='hdr';d.textContent=rowName(r)}else{d.className='cell';d.style.background='';d.onclick=()=>paint(d);d.ontouchstart=(e)=>{e.preventDefault();paint(d);};d.onmouseover=()=>{if(mouse)paint(d)};d.ontouchmove=(e)=>{e.preventDefault();
+const touch=e.touches[0];
+const target=document.elementFromPoint(touch.clientX,touch.clientY);if(target && target.classList.contains('cell')){paint(target);}};}grid.appendChild(d)}}info.textContent=s+'x'+s+' | '+(s*s)+' pärlor';updateStats();}
+function loadImage(event){
+
+    const file = event.target.files[0];
+    
+    if(!file) return;
+    const reader = new FileReader()
+    ;reader.onload = function(e){
+        const img=new Image();
+        img.onload=function(){
+        imagePreview.innerHTML='';
+        imagePreview.appendChild(img);
+        const canvas=
+            document.getElementById('imgCanvas');
+        const ctx=
+            canvas.getContext('2d');
+        canvas.width=29;
+        canvas.height=29;
+        ctx.drawImage(
+            img,
+            0,
+            0,
+            29,
+            29
+        );
+        console.log('Canvas skapad');
+        const pixel =
+            ctx.getImageData(
+                0,
+                0,
+                1,
+                1
+            ).data;
+        console.log(
+            pixel[0],
+            pixel[1],
+            pixel[2]
+        );
+        const data =
+            ctx.getImageData(
+                0,
+                0,
+                29,
+                29
+            ).data;
+            
+            console.log(
+                pixel[0],
+                pixel[1],
+                pixel[2]
+            );
+
+            const cells =
+                document.querySelectorAll('.cell');
+
+            for(let i=0;i<cells.length;i++){
+
+                const r=data[i*4];
+                const g=data[i*4+1];
+                const b=data[i*4+2];
+
+                cells[i].style.background=
+                nearestColor(r,g,b);
+
+            }
+            updateStats();
+        console.log(
+            'Pixlar:',
+            data.length
+        );
+    };
+    img.src=e.target.result;
+};
+reader.readAsDataURL(file);
+}
+function paint(d){redoHistory=[]; history.push({ cell:d, color:d.style.background });d.style.background=current;updateStats();}
+function clearGrid(){createGrid();updateStats();}
+function undo(){if(history.length===0) return;const last=history.pop(); redoHistory.push({ cell:last.cell, color:last.cell.style.background });last.cell.style.background=last.color;updateStats();}
+function redo(){if(redoHistory.length===0) return;const next=redoHistory.pop();history.push({ cell:next.cell, color:next.cell.style.background });next.cell.style.background=next.color;updateStats();}
+function saveProject(){
+ const cells=[...document.querySelectorAll('.cell')];
+ const project={version:'1.5',size:+size.value,colors:cells.map(c=>c.style.background || '')};
+ const blob=new Blob(
+  [JSON.stringify(project,null,2)],
+  {type:'application/json'}
+ );
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download='Hama_Projekt.hama';
+ a.click();
+}
+function loadProject(event){
+ const file=event.target.files[0];
+ if(!file)return;
+ const reader=new FileReader();
+ reader.onload=function(e){
+  const project=JSON.parse(e.target.result);
+  size.value=project.size;
+  createGrid();
+  const cells=[...document.querySelectorAll('.cell')];
+  project.colors.forEach((color,i)=>{
+   if(cells[i]){
+    cells[i].style.background=color;
+   }
+  });
+ updateStats();
+ };
+ reader.readAsText(file);
+}
+function updateStats(){
+ const cells=[...document.querySelectorAll('.cell')];
+ const colorCount={};
+ let total=0;
+ cells.forEach(cell=>{
+  const color=cell.style.background;
+  if(!color) return;
+  total++;
+  colorCount[color]=(colorCount[color]||0)+1;
+  });
+  let text='';
+  const colorNames={
+   'rgb(255, 255, 255)':'Vit',
+   'rgb(255, 0, 0)':'Röd',
+   'rgb(255, 255, 0)':'Gul',
+   'rgb(0, 0, 255)':'Blå',
+   'rgb(0, 255, 0)':'Grön',
+   'rgb(0, 0, 0)':'Svart',
+   'rgb(255, 136, 0)':'Orange',
+   'rgb(128, 0, 255)':'Lila'
+  };
+  HAMA_PRO_COLORS.forEach(color=>{
+
+    colorNames[
+        `rgb(${color.rgb[0]}, ${color.rgb[1]}, ${color.rgb[2]})`
+    ]=
+        `${color.code} - ${color.name}`;
+
+    });
+ const sortedColors=Object.entries(colorCount).sort((a,b)=>b[1]-a[1]);
+ for(const [color,count] of sortedColors){
+  text+='<span style="display:inline-block;width:12px;height:12px;background:'+color+';border:1px solid #000;margin-right:5px;"></span>'+(colorNames[color] || color)+' : '+count+'<br>';
+ }
+    text+='<br>Totalt: '+total;
+    document.getElementById('stats').innerHTML=text;
+}
+async function exportPDF(){
+ const {jsPDF}=window.jspdf;
+ const pdf=new jsPDF('l','mm','a4');
+ pdf.setFontSize(16);
+ pdf.text('Hama Designer Pro',10,10);
+ const cells=[...document.querySelectorAll('.cell')];
+ let idx=0; const s=+size.value;
+ for(let r=1;r<=s;r++){
+  for(let c=1;c<=s;c++){
+   const cell=cells[idx++];
+   const color=getComputedStyle(cell).backgroundColor;
+   const m=color.match(/\d+/g);
+   let rr=255,gg=255,bb=255;
+   if(m){rr=+m[0];gg=+m[1];bb=+m[2];}
+   pdf.setFillColor(rr,gg,bb);
+   pdf.rect(10+c*3,15+r*3,3,3,'F');
+   pdf.rect(10+c*3,15+r*3,3,3);
+  }
+ }
+pdf.addPage();
+let legendY=20;
+ pdf.setFontSize(12);
+ pdf.text('Färglegend',10,legendY);
+ legendY+=10;
+ const colorCount={};
+ const colorCoords={};
+idx=0;
+for(let r=1;r<=s;r++){
+ for(let c=1;c<=s;c++){
+ const cell=cells[idx++];
+ const color=getComputedStyle(cell).backgroundColor;if(
+    color==='rgb(232, 232, 232)' ||
+    color===''
+    ){continue;
+    }
+ colorCount[color]=(colorCount[color]||0)+1;
+ if(!colorCoords[color]) colorCoords[color]=[];
+ colorCoords[color].push(rowName(r)+c);
+ }
+}
+const sortedColors=Object.entries(colorCount).sort((a,b)=>b[1]-a[1]);
+const colorNames={
+    'rgb(255, 0, 0)':'Röd',
+    'rgb(0, 0, 255)':'Blå',
+    'rgb(255, 255, 0)':'Gul',
+    'rgb(0, 255, 0)':'Grön',
+    'rgb(0, 0, 0)':'Svart',
+    'rgb(255, 136, 0)':'Orange',
+    'rgb(128, 0, 255)':'Lila'
+};
+HAMA_PRO_COLORS.forEach(color=>{
+
+   colorNames[
+      `rgb(${color.rgb[0]}, ${color.rgb[1]}, ${color.rgb[2]})`
+   ] =
+      `${color.code} - ${color.name}`;
+
+});
+console.log(colorNames['rgb(243, 229, 171)']);
+sortedColors.forEach(([color,count])=>{
+    const rgb=color.match(/\d+/g);
+    pdf.setFillColor(+rgb[0],+rgb[1],+rgb[2]);
+    pdf.rect(10,legendY-4,4,4,'F');
+    pdf.text((colorNames[color] || color)+' : '+count+' st',18,legendY);
+    legendY += 8;
+});
+pdf.text('Totalt antal pärlor: '+Object.values(colorCount).reduce((a,b)=>a+b,0),10,legendY+6);
+pdf.addPage();
+legendY = 20;
+pdf.setFontSize(12);
+pdf.text('Koordinater',10,legendY);
+legendY += 10;
+sortedColors.forEach(([color,count])=>{
+    if(legendY > 160){
+        pdf.addPage();
+        legendY = 20;
+    }
+    pdf.text((colorNames[color] || color)+' ('+count+' st)',10,legendY);
+    legendY += 6;
+    const rows={};
+    colorCoords[color].forEach(coord=>{
+        const row=coord.match(/[A-Z]+/)[0];
+        const col=coord.match(/\d+/)[0];
+        if(!rows[row]) rows[row]=[];
+        rows[row].push(col);
+    });
+    Object.entries(rows).forEach(([row,cols])=>{
+        if(legendY > 190){
+            pdf.addPage();
+            legendY = 20;
+        }
+    const line ='Rad '+row+': '+cols.join(',');
+    const wrapped =
+    pdf.splitTextToSize(line,240);
+    pdf.text(wrapped,18,legendY);
+    legendY += wrapped.length * 4;
+    if(legendY > 190){
+        pdf.addPage();
+        legendY = 20;
+    }
+    });
+});
+pdf.save('Hama_Pattern.pdf');
+}
+buildProPalette();
+createGrid();
+</script></body></html>
